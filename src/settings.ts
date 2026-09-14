@@ -1,7 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_DUMB_ZONE_WARNING_RATIO, DEFAULT_RESERVE_TOKENS } from "./format.ts";
+import {
+	DEFAULT_COST_CURRENCY,
+	DEFAULT_DUMB_ZONE_WARNING_RATIO,
+	DEFAULT_RESERVE_TOKENS,
+	type CostCurrency,
+	type CostCurrencyConfig,
+} from "./format.ts";
 
 const EXTENSION_SETTINGS_KEY = "piTokenCount";
 
@@ -10,6 +16,7 @@ export interface CompactionDisplaySettings {
 	reserveTokens: number;
 	dumbZoneStartTokens?: number;
 	warningRatio: number;
+	costCurrency?: CostCurrencyConfig;
 }
 
 export type DumbZoneSettingsScope = "global" | "project";
@@ -17,6 +24,7 @@ export type DumbZoneSettingsScope = "global" | "project";
 interface ExtensionDisplaySettings {
 	dumbZoneStartTokens?: number;
 	warningRatio: number;
+	costCurrency?: CostCurrencyConfig;
 }
 
 function readJsonObject(path: string): Record<string, unknown> | undefined {
@@ -57,6 +65,61 @@ function getWarningRatio(value: unknown): number | undefined {
 	return value;
 }
 
+function getPositiveRate(value: unknown): number | undefined {
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+	return value;
+}
+
+function getCurrencySymbol(value: unknown): string | undefined {
+	if (typeof value !== "string" || value.trim().length === 0) return undefined;
+	return value.trim();
+}
+
+/** Resolve an ISO 4217 code such as `CNY` to its narrow currency symbol (`¥`) via Intl. */
+function getCurrencyCodeSymbol(value: unknown): string | undefined {
+	if (typeof value !== "string" || !/^[a-z]{3}$/i.test(value.trim())) return undefined;
+
+	const code = value.trim().toUpperCase();
+	try {
+		const parts = new Intl.NumberFormat("en-US", {
+			style: "currency",
+			currency: code,
+			currencyDisplay: "narrowSymbol",
+		}).formatToParts(0);
+		return parts.find((part) => part.type === "currency")?.value ?? code;
+	} catch {
+		return code;
+	}
+}
+
+function getCostCurrencyRule(value: unknown): CostCurrency | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+
+	const record = value as Record<string, unknown>;
+	const symbol = getCurrencySymbol(record.symbol) ?? getCurrencyCodeSymbol(record.code);
+	const rate = getPositiveRate(record.rate);
+	if (symbol === undefined && rate === undefined) return undefined;
+
+	return {
+		symbol: symbol ?? DEFAULT_COST_CURRENCY.symbol,
+		rate: rate ?? DEFAULT_COST_CURRENCY.rate,
+	};
+}
+
+function getCostCurrencyConfig(value: unknown): CostCurrencyConfig | undefined {
+	const directRule = getCostCurrencyRule(value);
+	if (directRule) return directRule;
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+
+	const providers: Record<string, CostCurrency> = {};
+	for (const [provider, rule] of Object.entries(value as Record<string, unknown>)) {
+		const parsedRule = getCostCurrencyRule(rule);
+		if (parsedRule) providers[provider] = parsedRule;
+	}
+
+	return Object.keys(providers).length > 0 ? { providers } : undefined;
+}
+
 function getSettingsPath(cwd: string, scope: DumbZoneSettingsScope): string {
 	return scope === "global" ? join(getAgentDir(), "settings.json") : join(cwd, ".pi", "settings.json");
 }
@@ -75,6 +138,7 @@ function readExtensionDisplaySettings(cwd: string): ExtensionDisplaySettings {
 		),
 		warningRatio:
 			getWarningRatio(merged.warningRatio ?? merged.warningThresholdRatio) ?? DEFAULT_DUMB_ZONE_WARNING_RATIO,
+		costCurrency: getCostCurrencyConfig(merged.costCurrency),
 	};
 }
 
