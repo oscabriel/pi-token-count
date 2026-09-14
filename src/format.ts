@@ -1,6 +1,31 @@
 export const DEFAULT_RESERVE_TOKENS = 16_384;
 export const DEFAULT_DUMB_ZONE_WARNING_RATIO = 0.75;
 
+export interface CostCurrency {
+	symbol: string;
+	/** Multiplier applied to Pi's USD-based cost before display. Use 1 when the model's rates are already in this currency. */
+	rate: number;
+}
+
+/**
+ * Either a single rule for every provider, or a provider map where `"*"` is the
+ * fallback for providers without their own rule.
+ */
+export type CostCurrencyConfig = CostCurrency | { providers: Record<string, CostCurrency> };
+
+export const DEFAULT_COST_CURRENCY: CostCurrency = { symbol: "$", rate: 1 };
+
+export function resolveCostCurrency(
+	config: CostCurrencyConfig | undefined,
+	provider: string | undefined,
+): CostCurrency {
+	if (!config) return DEFAULT_COST_CURRENCY;
+	if ("symbol" in config) return config;
+
+	const providers = config.providers;
+	return (provider ? providers[provider] : undefined) ?? providers["*"] ?? DEFAULT_COST_CURRENCY;
+}
+
 export type ContextTokenSeverity = "normal" | "warning" | "dumb";
 
 export function formatExactTokens(count: number | null | undefined): string {
@@ -55,8 +80,9 @@ export function formatContextPercentDisplay(tokens: number | null | undefined, c
 	return `${((tokens / contextWindow) * 100).toFixed(1)}%`;
 }
 
-export function formatCostDisplay(cost: number): string {
+export function formatCostDisplay(cost: number, currency: CostCurrency = DEFAULT_COST_CURRENCY): string {
 	const safeCost = Number.isFinite(cost) ? Math.max(0, cost) : 0;
-	const decimals = safeCost > 0 && safeCost < 0.01 ? 3 : 2;
-	return `$${safeCost.toFixed(decimals)} spent`;
+	const amount = safeCost * currency.rate;
+	const decimals = amount > 0 && amount < 0.01 ? 3 : 2;
+	return `${currency.symbol}${amount.toFixed(decimals)} spent`;
 }

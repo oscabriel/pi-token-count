@@ -77,6 +77,40 @@ With that config, the current-token field turns yellow at `120,000 tok` and red 
 
 Global settings live at `~/.pi/agent/settings.json`; project settings live at `.pi/settings.json`. Project settings override global settings.
 
+### Cost currency
+
+Costs come from Pi's model catalog, which is priced in USD, so the footer prints `$` by default. Set another currency when your provider bills in something else:
+
+```json
+{
+  "piTokenCount": {
+    "costCurrency": {
+      "code": "CNY",
+      "rate": 7.1
+    }
+  }
+}
+```
+
+`code` is an ISO 4217 currency code and the footer symbol is resolved through `Intl`, so `CNY` renders as `¥`. Use `symbol` instead of `code` to set the symbol directly.
+
+`rate` multiplies Pi's USD cost, so it is the only thing a user on a USD price list has to leave alone. Omit `rate` when the costs are already in the display currency, for example when a provider's models are configured in `models.json` with prices in that currency or when another extension rewrites `usage.cost`.
+
+To use a different currency per provider, map provider ids to rules. `"*"` is the fallback for providers without their own rule:
+
+```json
+{
+  "piTokenCount": {
+    "costCurrency": {
+      "deepseek": { "code": "CNY", "rate": 7.1 },
+      "*": { "code": "USD" }
+    }
+  }
+}
+```
+
+`{ "code": "USD" }` is the built-in default, so that entry is only needed to reset providers that would otherwise inherit another rule. The rule follows the active model's provider, so a session that mixes providers still labels the total with the active model's currency.
+
 ## Behavior notes
 
 - This extension replaces the whole footer because Pi's extension API exposes footer replacement via `ctx.ui.setFooter()` rather than patching individual built-in footer fields.

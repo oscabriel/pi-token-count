@@ -15,6 +15,7 @@ import {
 	formatCostDisplay,
 	getContextTokenSeverity,
 	getDumbZoneStart,
+	resolveCostCurrency,
 	type ContextTokenSeverity,
 } from "./format.ts";
 import {
@@ -191,7 +192,13 @@ class TokenCountFooter implements Component {
 				"dim",
 				`${formatContextPercentDisplay(contextTokens, contextWindow)}/${formatContextWindowDisplay(contextWindow)} used`,
 			),
-			this.theme.fg("dim", formatCostDisplay(totalCost)),
+			this.theme.fg(
+				"dim",
+				formatCostDisplay(
+					totalCost,
+					resolveCostCurrency(compactionSettings.costCurrency, model?.provider),
+				),
+			),
 		];
 		statsParts.push(formatModelReasoningPart(this.theme, this.footerData, entries, model));
 
